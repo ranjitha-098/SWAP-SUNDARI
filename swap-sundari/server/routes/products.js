@@ -24,17 +24,40 @@ r.get('/', async (req, res) => {
   res.json(items);
 });
 r.get('/mine', protect, allow('seller', 'admin'), async (req, res) => {
-  res.json(await Product.find({ owner: req.user.id }).sort('-createdAt'));
+  res.json(await Product.find({ owner: req.user.id }).select('+verification.originalityCode +verification.purchaseBill').sort('-createdAt'));
 });
-r.get('/admin/pending', protect, allow('admin'), async (req, res) => res.json(await Product.find({ authenticity: 'pending' })));
+r.get('/admin/pending', protect, allow('admin'), async (req, res) => res.json(
+  await Product.find({ authenticity: 'pending' })
+    .select('+verification.originalityCode +verification.purchaseBill')
+    .populate('owner', 'name email'),
+));
 r.get('/:id', async (req, res) => {
   const p = await Product.findById(req.params.id).populate('owner', 'name ratingAvg');
   p ? res.json(p) : res.status(404).json({ message: 'Not found' });
 });
 // Luxury items wait for admin approval
 r.post('/', protect, allow('seller', 'admin'), async (req, res) => {
-  const lux = !!req.body.luxury;
-  const p = await Product.create({ ...req.body, owner: req.user.id, authenticity: lux ? 'pending' : 'n/a', status: lux ? 'pending' : 'published' });
+  const lux = req.body.luxury === true;
+  const verification = req.body.verification || {};
+  const originalityCode = typeof verification.originalityCode === 'string' ? verification.originalityCode.trim() : '';
+  const purchaseBill = verification.purchaseBill;
+  if (lux) {
+    if (typeof req.body.brand !== 'string' || !req.body.brand.trim() || req.body.brand.trim().length > 120 ||
+      !originalityCode || originalityCode.length > 128) {
+      return res.status(400).json({ message: 'Luxury verification requires a brand name and originality code' });
+    }
+    if (typeof purchaseBill !== 'string' || purchaseBill.length > 4 * 1024 * 1024 + 64 ||
+      !/^data:(application\/pdf|image\/(?:jpeg|png|webp));base64,[A-Za-z0-9+/]+={0,2}$/.test(purchaseBill)) {
+      return res.status(400).json({ message: 'Upload a valid purchase bill as a PDF, JPG, PNG, or WebP file up to 3 MB' });
+    }
+  }
+  const p = await Product.create({
+    ...req.body,
+    verification: lux ? { originalityCode, purchaseBill } : undefined,
+    owner: req.user.id,
+    authenticity: lux ? 'pending' : 'n/a',
+    status: lux ? 'pending' : 'published',
+  });
   res.status(201).json(p);
 });
 r.delete('/:id', protect, allow('seller', 'admin'), async (req, res) => {

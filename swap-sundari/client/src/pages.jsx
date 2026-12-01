@@ -175,7 +175,7 @@ export function ProductPage() {
 }
 
 export function Login() {
-  const [f, on] = useForm({ name: '', email: '', password: '', role: 'buyer' });
+  const [f, on] = useForm({ name: '', email: '', phone: '', password: '', role: 'buyer' });
   const [reg, setReg] = useState(false); const [err, setErr] = useState('');
   const { login } = useAuth(); const nav = useNavigate();
   const go = async () => { try { login(await api(`/auth/${reg ? 'register' : 'login'}`, { method: 'POST', body: f })); nav('/'); } catch (e) { setErr(e.message); } };
@@ -184,8 +184,10 @@ export function Login() {
       <h2>{reg ? 'Register' : 'Login'}</h2>
       {reg && <input placeholder="Name" value={f.name} onChange={on('name')} />}
       <input placeholder="Email" value={f.email} onChange={on('email')} />
+      {reg && <input type="tel" autoComplete="tel" placeholder="Phone number (optional)" value={f.phone} onChange={on('phone')} />}
       <input type="password" placeholder="Password" value={f.password} onChange={on('password')} />
       {reg && <select value={f.role} onChange={on('role')}><option value="buyer">Buyer</option><option value="seller">Seller</option></select>}
+      {reg && <small className="contact-privacy-note">Your contact details are shared only with the other person after an order.</small>}
       <button onClick={go}>{reg ? 'Create account' : 'Login'}</button>
       <a href="#" onClick={() => setReg(!reg)}>{reg ? 'Have an account?' : 'New here? Register'}</a>
       <p className="err">{err}</p>
@@ -194,10 +196,13 @@ export function Login() {
 }
 
 export function NewProduct() {
-  const [f, on] = useForm({ title: '', description: '', category: '', brand: '', size: '', condition: 'good', images: '', listingType: 'both', price: '', rentPerDay: '', deposit: '', luxury: false });
+  const [f, on] = useForm({ title: '', description: '', category: '', brand: '', size: '', condition: 'good', images: '', listingType: 'both', price: '', rentPerDay: '', deposit: '', luxury: false, originalityCode: '' });
   const [msg, setMsg] = useState('');
   const [uploadedImage, setUploadedImage] = useState('');
   const [uploadError, setUploadError] = useState('');
+  const [purchaseBill, setPurchaseBill] = useState('');
+  const [purchaseBillName, setPurchaseBillName] = useState('');
+  const [purchaseBillError, setPurchaseBillError] = useState('');
   const handleImageUpload = (event) => {
     const file = event.target.files?.[0];
     if (!file) return;
@@ -229,19 +234,61 @@ export function NewProduct() {
     };
     reader.readAsDataURL(file);
   };
+  const handlePurchaseBill = (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setPurchaseBillError('');
+    setMsg('');
+    if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setPurchaseBill('');
+      setPurchaseBillName('');
+      setPurchaseBillError('Choose a PDF, JPG, PNG, or WebP purchase bill.');
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setPurchaseBill('');
+      setPurchaseBillName('');
+      setPurchaseBillError('Please choose a purchase bill smaller than 3 MB.');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        setPurchaseBill('');
+        setPurchaseBillName('');
+        setPurchaseBillError('The purchase bill could not be read. Please try another file.');
+        return;
+      }
+      setPurchaseBill(reader.result);
+      setPurchaseBillName(file.name);
+    };
+    reader.onerror = () => {
+      setPurchaseBill('');
+      setPurchaseBillName('');
+      setPurchaseBillError('The purchase bill could not be read. Please try another file.');
+    };
+    reader.readAsDataURL(file);
+  };
   const save = async () => {
     if (uploadError) {
       setMsg(uploadError);
       return;
     }
+    if (f.luxury && (!f.brand.trim() || !f.originalityCode.trim() || !purchaseBill)) {
+      setMsg(purchaseBillError || 'Luxury verification requires a brand name, originality code, and purchase bill.');
+      return;
+    }
     const images = [f.images.trim(), uploadedImage].filter(Boolean);
-    try { await api('/products', { method: 'POST', body: { ...f, images } }); setMsg(f.luxury ? 'Submitted — awaiting authenticity review' : 'Listed!'); }
+    const verification = f.luxury ? { originalityCode: f.originalityCode.trim(), purchaseBill } : undefined;
+    try { await api('/products', { method: 'POST', body: { ...f, images, verification } }); setMsg(f.luxury ? 'Submitted — awaiting authenticity review' : 'Listed!'); }
     catch (e) { setMsg(e.message); }
   };
   return (
     <div className="form">
       <h2>New listing</h2>
-      {['title', 'description', 'brand', 'size'].map((k) => <input key={k} placeholder={k} value={f[k]} onChange={on(k)} />)}
+      {['title', 'description', 'size'].map((k) => <input key={k} placeholder={k} value={f[k]} onChange={on(k)} />)}
+      {!f.luxury && <input placeholder="Brand" value={f.brand} onChange={on('brand')} />}
       <input placeholder="Image URL (optional)" value={f.images} onChange={on('images')} />
       <label className="upload-field">
         <span className="upload-icon" aria-hidden="true">↑</span>
@@ -254,6 +301,26 @@ export function NewProduct() {
         <span>Photo ready to publish</span>
         <button type="button" className="remove-upload" onClick={() => { setUploadedImage(''); setUploadError(''); }}>Remove photo</button>
       </div>}
+      {f.luxury && <section className="verification-form">
+        <h3>Luxury authenticity verification</h3>
+        <p>These details and your bill are visible only to you and the verification team.</p>
+        <label className="verification-field">Brand name
+          <input required maxLength={120} placeholder="Enter the brand name" value={f.brand} onChange={on('brand')} />
+        </label>
+        <label className="verification-field">Special originality code
+          <input required maxLength={128} placeholder="Enter the code from the item or certificate" value={f.originalityCode} onChange={on('originalityCode')} />
+        </label>
+        <label className="upload-field">
+          <span className="upload-icon" aria-hidden="true">↑</span>
+          <span><strong>Upload purchase bill</strong><small>PDF, JPG, PNG or WebP · up to 3 MB</small></span>
+          <input type="file" accept="application/pdf,image/jpeg,image/png,image/webp" onChange={handlePurchaseBill} />
+        </label>
+        {purchaseBillError && <p className="err upload-error" role="alert">{purchaseBillError}</p>}
+        {purchaseBillName && <div className="upload-preview">
+          <span>{purchaseBillName}</span>
+          <button type="button" className="remove-upload" onClick={() => { setPurchaseBill(''); setPurchaseBillName(''); setPurchaseBillError(''); }}>Remove bill</button>
+        </div>}
+      </section>}
       <select value={f.category} onChange={on('category')}><option value="">Choose category</option>{CATEGORIES.map((category) => <option key={category.slug} value={category.value}>{category.label}</option>)}</select>
       <select value={f.listingType} onChange={on('listingType')}><option value="thrift">Thrift</option><option value="rent">Rent</option><option value="both">Both</option></select>
       <input type="number" placeholder="Price" value={f.price} onChange={on('price')} />
@@ -327,8 +394,26 @@ export function MyListings() {
 
 export function Orders() {
   const [o, setO] = useState([]); const { user } = useAuth();
+  const [contact, setContact] = useState({ email: '', phone: '' });
+  const [contactError, setContactError] = useState('');
+  const [contactMessage, setContactMessage] = useState('');
   const load = () => api('/orders/mine').then(setO);
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api('/auth/contact').then(setContact).catch((e) => setContactError(e.message));
+  }, []);
+  const saveContact = async (event) => {
+    event.preventDefault();
+    setContactError('');
+    setContactMessage('');
+    try {
+      setContact(await api('/auth/contact', { method: 'PATCH', body: { phone: contact.phone } }));
+      setContactMessage('Contact details saved.');
+      load();
+    } catch (e) {
+      setContactError(e.message);
+    }
+  };
   const set = (id, status) => api(`/orders/${id}/status`, { method: 'PATCH', body: { status } }).then(load);
   const review = async (order) => {
     const rating = +prompt('Rating 1-5'); if (!rating) return;
@@ -337,12 +422,37 @@ export function Orders() {
   return (
     <>
       <h2>Orders</h2>
+      <form className="box order-contact-settings" onSubmit={saveContact}>
+        <b>Your contact details</b>
+        <p>Your email and optional phone number are shared only with the other person on your orders.</p>
+        <label>Email <input type="email" value={contact.email} readOnly /></label>
+        <label>Phone <input type="tel" autoComplete="tel" maxLength={32} placeholder="Add a phone number (optional)" value={contact.phone} onChange={(event) => setContact({ ...contact, phone: event.target.value })} /></label>
+        <button type="submit">Save contact details</button>
+        {contactMessage && <p className="contact-success" role="status">{contactMessage}</p>}
+        {contactError && <p className="err" role="alert">{contactError}</p>}
+      </form>
       {o.map((x) => {
-        const seller = String(x.product?.owner) === user.id;
+        const seller = String(x.product?.owner?._id) === user.id;
         return (
           <div key={x._id} className="box">
             <b>{x.product?.title}</b> · {x.type} · <i>{x.status}</i> · ₹{x.total}
             {x.type === 'rent' && <> · {new Date(x.rentalPeriod.start).toLocaleDateString()}–{new Date(x.rentalPeriod.end).toLocaleDateString()} · deposit ₹{x.deposit} · late fee ₹{x.lateFee}</>}
+            <div className="order-contacts">
+              <div className="order-contact">
+                <strong>Buyer contact</strong>
+                <span>{x.buyer?.name || 'Buyer'}</span>
+                {x.buyer?.email && <a href={`mailto:${x.buyer.email}`}>{x.buyer.email}</a>}
+                {x.buyer?.phone && <a href={`tel:${x.buyer.phone}`}>{x.buyer.phone}</a>}
+                {!x.buyer?.email && !x.buyer?.phone && <small>No contact details provided</small>}
+              </div>
+              <div className="order-contact">
+                <strong>Seller contact</strong>
+                <span>{x.product?.owner?.name || 'Seller'}</span>
+                {x.product?.owner?.email && <a href={`mailto:${x.product.owner.email}`}>{x.product.owner.email}</a>}
+                {x.product?.owner?.phone && <a href={`tel:${x.product.owner.phone}`}>{x.product.owner.phone}</a>}
+                {!x.product?.owner?.email && !x.product?.owner?.phone && <small>No contact details provided</small>}
+              </div>
+            </div>
             <div>
               {seller && x.status === 'confirmed' && <button onClick={() => set(x._id, 'shipped')}>Mark shipped</button>}
               {seller && x.type === 'rent' && ['shipped', 'late'].includes(x.status) && <button onClick={() => set(x._id, 'returned')}>Mark returned</button>}
@@ -357,13 +467,47 @@ export function Orders() {
 
 export function Admin() {
   const [l, setL] = useState([]);
+  const [billError, setBillError] = useState('');
   const load = () => api('/products/admin/pending').then(setL);
   useEffect(() => { load(); }, []);
   const act = (id, approve) => api(`/products/${id}/verify`, { method: 'PUT', body: { approve } }).then(load);
+  const openBill = (dataUrl) => {
+    const match = /^data:(application\/pdf|image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);
+    if (!match) {
+      setBillError('This purchase bill is not in a supported format. Ask the seller to upload it again.');
+      return;
+    }
+    try {
+      const binary = atob(match[2]);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+      const objectUrl = URL.createObjectURL(new Blob([bytes], { type: match[1] }));
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+      setBillError('');
+    } catch {
+      setBillError('Could not open the purchase bill. Ask the seller to upload it again.');
+    }
+  };
   return (
     <>
       <h2>Luxury verification queue</h2>
-      {l.map((p) => <div key={p._id} className="box">{p.title} — {p.brand} <button onClick={() => act(p._id, true)}>Verify</button> <button onClick={() => act(p._id, false)}>Reject</button></div>)}
+      {billError && <p className="err" role="alert">{billError}</p>}
+      {l.map((p) => (
+        <div key={p._id} className="box">
+          <b>{p.title}</b> — {p.brand}
+          <p>Seller: {p.owner?.name} · {p.owner?.email}</p>
+          <p>Originality code: {p.verification?.originalityCode}</p>
+          {p.verification?.purchaseBill && <p><a className="verification-bill-link" href="#purchase-bill" onClick={(event) => { event.preventDefault(); openBill(p.verification.purchaseBill); }}>View purchase bill ↗</a></p>}
+          <button onClick={() => act(p._id, true)}>Verify</button> <button onClick={() => act(p._id, false)}>Reject</button>
+        </div>
+      ))}
       {!l.length && <p>Nothing pending.</p>}
     </>
   );

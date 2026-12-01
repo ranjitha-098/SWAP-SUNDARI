@@ -7,6 +7,10 @@ Payments are a stub (`paymentOk()` in server/routes/orders.js) - swap for Stripe
 2. `cd client && npm i && npm run dev`   -> :5173 (proxies /api)
 Make an admin: register, then set `role: "admin"` on that user in Atlas/Compass.
 
+## Luxury verification
+
+When a seller marks a listing as luxury, they must provide the brand name, originality code, and a purchase bill (PDF, JPG, PNG, or WebP up to 3 MB). The listing remains unpublished until an admin reviews it. Verification codes and bill uploads are excluded from public product responses and are available only to the listing owner and admin reviewers.
+
 ## Deploy (Netlify + Render + MongoDB Atlas)
 
 The GitHub repository currently contains the app inside the `swap-sundari` folder. Use the paths below when configuring both services.

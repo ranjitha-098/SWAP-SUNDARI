@@ -5,6 +5,7 @@ const id = (ref) => ({ type: Schema.Types.ObjectId, ref });
 export const User = model('User', new Schema({
   name: { type: String, required: true },
   email: { type: String, required: true, unique: true, lowercase: true },
+  phone: { type: String, trim: true, maxlength: 32 },
   password: { type: String, required: true },
   role: { type: String, enum: ['buyer', 'seller', 'admin'], default: 'buyer' },
   address: String,
@@ -19,6 +20,10 @@ const productSchema = new Schema({
   images: [String],
   luxury: { type: Boolean, default: false },
   authenticity: { type: String, enum: ['n/a', 'pending', 'verified', 'rejected'], default: 'n/a' },
+  verification: {
+    originalityCode: { type: String, trim: true, select: false },
+    purchaseBill: { type: String, select: false },
+  },
   listingType: { type: String, enum: ['thrift', 'rent', 'both'], required: true },
   price: Number, rentPerDay: Number, deposit: { type: Number, default: 0 },
   owner: id('User'),

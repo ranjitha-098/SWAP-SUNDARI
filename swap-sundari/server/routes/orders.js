@@ -32,7 +32,10 @@ r.post('/', protect, async (req, res) => {
 
 r.get('/mine', protect, async (req, res) => {
   const mine = await Product.find({ owner: req.user.id }).distinct('_id');
-  res.json(await Order.find({ $or: [{ buyer: req.user.id }, { product: { $in: mine } }] }).populate('product', 'title images owner').sort('-createdAt'));
+  res.json(await Order.find({ $or: [{ buyer: req.user.id }, { product: { $in: mine } }] })
+    .populate('buyer', 'name email phone')
+    .populate({ path: 'product', select: 'title images owner', populate: { path: 'owner', select: 'name email phone' } })
+    .sort('-createdAt'));
 });
 
 // Status transitions; late fee computed on return
